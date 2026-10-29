@@ -1,12 +1,23 @@
 import 'package:flutter/material.dart';
+import 'screens/home_screen.dart';
 import 'screens/login_screen.dart';
 import 'services/app_settings.dart';
+import 'services/auth_service.dart';
 import 'utils/app_theme.dart';
 
-void main() => runApp(const PrismApp());
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+
+  // Load saved theme/settings and the logged-in user before showing anything.
+  await AppSettings.instance.load();
+  await AuthService.instance.loadSavedUser();
+
+  runApp(PrismApp(startLoggedIn: AuthService.instance.isLoggedIn));
+}
 
 class PrismApp extends StatelessWidget {
-  const PrismApp({super.key});
+  final bool startLoggedIn;
+  const PrismApp({super.key, required this.startLoggedIn});
 
   @override
   Widget build(BuildContext context) {
@@ -19,7 +30,8 @@ class PrismApp extends StatelessWidget {
         theme: AppTheme.light(),
         darkTheme: AppTheme.dark(),
         themeMode: AppSettings.instance.themeMode,
-        home: const LoginScreen(),
+        // Logged in before? Open straight to the chats.
+        home: startLoggedIn ? const HomeScreen() : const LoginScreen(),
       ),
     );
   }

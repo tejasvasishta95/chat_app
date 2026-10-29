@@ -44,7 +44,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
       ),
     );
     if (name == null || name.isEmpty) return;
-    setState(() => AuthService.instance.updateName(name));
+    await AuthService.instance.updateName(name);
+    if (mounted) setState(() {});
   }
 
   Future<void> _logout() async {

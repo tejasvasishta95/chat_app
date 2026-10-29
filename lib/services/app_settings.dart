@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 /// App-wide settings (theme, notifications, privacy, security toggles).
-/// Kept in memory for now; can be saved to the phone or synced to the
-/// backend later without changing the screens.
+/// Saved on the phone, so they survive closing the app.
 class AppSettings extends ChangeNotifier {
   AppSettings._();
   static final AppSettings instance = AppSettings._();
@@ -27,9 +27,55 @@ class AppSettings extends ChangeNotifier {
   bool twoFactor = false;
   bool loginAlerts = false;
 
-  /// Change one or more settings and refresh every screen that listens.
+  /// Read saved settings. Called once in main() before the app starts.
+  Future<void> load() async {
+    final p = await SharedPreferences.getInstance();
+
+    final theme = p.getInt('themeMode');
+    if (theme != null && theme >= 0 && theme < ThemeMode.values.length) {
+      themeMode = ThemeMode.values[theme];
+    }
+
+    messageNotifications =
+        p.getBool('messageNotifications') ?? messageNotifications;
+    notificationSound = p.getBool('notificationSound') ?? notificationSound;
+    popupNotifications = p.getBool('popupNotifications') ?? popupNotifications;
+    notificationPreview =
+        p.getBool('notificationPreview') ?? notificationPreview;
+
+    onlineStatus = p.getString('onlineStatus') ?? onlineStatus;
+    lastSeen = p.getString('lastSeen') ?? lastSeen;
+    profilePhoto = p.getString('profilePhoto') ?? profilePhoto;
+    readReceipts = p.getBool('readReceipts') ?? readReceipts;
+    typingIndicator = p.getBool('typingIndicator') ?? typingIndicator;
+
+    twoFactor = p.getBool('twoFactor') ?? twoFactor;
+    loginAlerts = p.getBool('loginAlerts') ?? loginAlerts;
+  }
+
+  /// Change one or more settings, refresh the screens and save.
   void update(void Function(AppSettings s) change) {
     change(this);
     notifyListeners();
+    _save();
+  }
+
+  Future<void> _save() async {
+    final p = await SharedPreferences.getInstance();
+    await p.setInt('themeMode', themeMode.index);
+
+    await p.setBool('messageNotifications', messageNotifications);
+    await p.setBool('notificationSound', notificationSound);
+    await p.setBool('popupNotifications', popupNotifications);
+    await p.setBool('notificationPreview', notificationPreview);
+
+    await p.setString('onlineStatus', onlineStatus);
+    await p.setString('lastSeen', lastSeen);
+    await p.setString('profilePhoto', profilePhoto);
+    await p.setBool('readReceipts', readReceipts);
+    await p.setBool('typingIndicator', typingIndicator);
+
+    await p.setBool('twoFactor', twoFactor);
+    await p.setBool('loginAlerts', loginAlerts);
   }
 }
