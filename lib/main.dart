@@ -3,6 +3,7 @@ import 'screens/home_screen.dart';
 import 'screens/login_screen.dart';
 import 'services/app_settings.dart';
 import 'services/auth_service.dart';
+import 'services/connectivity_service.dart';
 import 'utils/app_theme.dart';
 
 Future<void> main() async {
@@ -11,6 +12,7 @@ Future<void> main() async {
   // Load saved theme/settings and the logged-in user before showing anything.
   await AppSettings.instance.load();
   await AuthService.instance.loadSavedUser();
+  await ConnectivityService.instance.init();
 
   runApp(PrismApp(startLoggedIn: AuthService.instance.isLoggedIn));
 }

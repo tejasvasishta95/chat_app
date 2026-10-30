@@ -5,6 +5,7 @@ import '../models/chat.dart';
 import '../models/message.dart';
 import '../utils/app_theme.dart';
 import '../utils/formatters.dart';
+import '../widgets/connection_status.dart';
 import '../widgets/prism_widgets.dart';
 
 class ChatScreen extends StatefulWidget {
@@ -78,12 +79,7 @@ class _ChatScreenState extends State<ChatScreen> {
                 children: [
                   Text(widget.chat.name,
                       maxLines: 1, overflow: TextOverflow.ellipsis),
-                  Text('Private chat',
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w500,
-                        color: c.muted,
-                      )),
+                  const ConnectionStatusText(),
                 ],
               ),
             ),
@@ -114,6 +110,7 @@ class _ChatScreenState extends State<ChatScreen> {
         ),
         child: Column(
           children: [
+            const OfflineBanner(),
             Expanded(
               child: _messages.isEmpty
                   ? Center(

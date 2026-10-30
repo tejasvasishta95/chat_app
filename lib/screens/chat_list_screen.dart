@@ -4,6 +4,7 @@ import '../data/local_db.dart';
 import '../models/chat.dart';
 import '../utils/app_theme.dart';
 import '../utils/formatters.dart';
+import '../widgets/connection_status.dart';
 import '../widgets/prism_widgets.dart';
 import 'chat_screen.dart';
 
@@ -106,6 +107,8 @@ class _ChatListScreenState extends State<ChatListScreen> {
                         const SizedBox(height: 2),
                         Text('Your private conversations',
                             style: TextStyle(fontSize: 13, color: c.muted)),
+                        const SizedBox(height: 8),
+                        const ConnectionBadge(),
                       ],
                     ),
                   ),
