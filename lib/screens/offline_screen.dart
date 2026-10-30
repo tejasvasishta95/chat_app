@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
+import '../services/permission_service.dart';
 import '../utils/app_theme.dart';
 import '../widgets/prism_widgets.dart';
+import 'permissions_screen.dart';
 
 /// Offline mode tab: turn on nearby discovery and see nearby Prism users.
 ///
@@ -25,7 +27,22 @@ class _OfflineScreenState extends State<OfflineScreen> {
   bool _discovering = false;
   final List<_NearbyDevice> _devices = [];
 
-  void _toggle(bool on) {
+  Future<void> _toggle(bool on) async {
+    if (on && !await PermissionService.offlineReady()) {
+      if (!mounted) return;
+      await Navigator.of(context).push(
+        MaterialPageRoute(builder: (_) => const PermissionsScreen()),
+      );
+      if (!await PermissionService.offlineReady()) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text(
+              'Offline mode needs Nearby devices and Location permissions.'),
+        ));
+        return;
+      }
+    }
+    if (!mounted) return;
     setState(() {
       _discovering = on;
       _devices.clear();

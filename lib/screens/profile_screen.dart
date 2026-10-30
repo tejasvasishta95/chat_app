@@ -3,6 +3,7 @@ import '../services/auth_service.dart';
 import '../utils/app_theme.dart';
 import '../widgets/prism_widgets.dart';
 import 'login_screen.dart';
+import 'permissions_screen.dart';
 import 'settings_screens.dart';
 
 class ProfileScreen extends StatefulWidget {
@@ -221,6 +222,11 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 title: 'Security',
                 subtitle: 'Password and account security',
                 onTap: () => _open(const SecurityScreen()),
+              ),
+              SettingsTile(
+                title: 'App permissions',
+                subtitle: 'Bluetooth, location and notifications',
+                onTap: () => _open(const PermissionsScreen()),
               ),
               SettingsTile(
                 title: 'Blocked users',

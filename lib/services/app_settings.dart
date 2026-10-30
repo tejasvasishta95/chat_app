@@ -27,6 +27,9 @@ class AppSettings extends ChangeNotifier {
   bool twoFactor = false;
   bool loginAlerts = false;
 
+  // Onboarding
+  bool permissionsIntroSeen = false;
+
   /// Read saved settings. Called once in main() before the app starts.
   Future<void> load() async {
     final p = await SharedPreferences.getInstance();
@@ -51,6 +54,9 @@ class AppSettings extends ChangeNotifier {
 
     twoFactor = p.getBool('twoFactor') ?? twoFactor;
     loginAlerts = p.getBool('loginAlerts') ?? loginAlerts;
+
+    permissionsIntroSeen =
+        p.getBool('permissionsIntroSeen') ?? permissionsIntroSeen;
   }
 
   /// Change one or more settings, refresh the screens and save.
@@ -77,5 +83,7 @@ class AppSettings extends ChangeNotifier {
 
     await p.setBool('twoFactor', twoFactor);
     await p.setBool('loginAlerts', loginAlerts);
+
+    await p.setBool('permissionsIntroSeen', permissionsIntroSeen);
   }
 }

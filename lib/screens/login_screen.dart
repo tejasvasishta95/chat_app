@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import '../services/auth_service.dart';
 import '../utils/app_theme.dart';
 import '../widgets/prism_widgets.dart';
-import 'home_screen.dart';
+import 'permissions_screen.dart';
 import 'register_screen.dart';
 
 class LoginScreen extends StatefulWidget {
@@ -32,10 +32,7 @@ class _LoginScreenState extends State<LoginScreen> {
       await AuthService.instance
           .signIn(email: _email.text.trim(), password: _password.text);
       if (!mounted) return;
-      Navigator.of(context).pushAndRemoveUntil(
-        MaterialPageRoute(builder: (_) => const HomeScreen()),
-        (_) => false,
-      );
+      openAppAfterLogin(context);
     } on AuthException catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context)
