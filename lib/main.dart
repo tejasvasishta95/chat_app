@@ -4,6 +4,7 @@ import 'screens/login_screen.dart';
 import 'services/app_settings.dart';
 import 'services/auth_service.dart';
 import 'services/connectivity_service.dart';
+import 'services/message_service.dart';
 import 'utils/app_theme.dart';
 
 Future<void> main() async {
@@ -13,6 +14,9 @@ Future<void> main() async {
   await AppSettings.instance.load();
   await AuthService.instance.loadSavedUser();
   await ConnectivityService.instance.init();
+  if (AuthService.instance.isLoggedIn) {
+    await MessageService.instance.start();
+  }
 
   runApp(PrismApp(startLoggedIn: AuthService.instance.isLoggedIn));
 }

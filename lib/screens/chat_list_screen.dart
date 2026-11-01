@@ -1,7 +1,9 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:uuid/uuid.dart';
 import '../data/local_db.dart';
 import '../models/chat.dart';
+import '../services/message_service.dart';
 import '../utils/app_theme.dart';
 import '../utils/formatters.dart';
 import '../widgets/connection_status.dart';
@@ -18,15 +20,19 @@ class ChatListScreen extends StatefulWidget {
 class _ChatListScreenState extends State<ChatListScreen> {
   final _search = TextEditingController();
   List<Chat> _chats = [];
+  StreamSubscription<String>? _changes;
 
   @override
   void initState() {
     super.initState();
     _load();
+    // Refresh when any chat changes (new message, new chat...).
+    _changes = MessageService.instance.changes.listen((_) => _load());
   }
 
   @override
   void dispose() {
+    _changes?.cancel();
     _search.dispose();
     super.dispose();
   }
@@ -60,13 +66,14 @@ class _ChatListScreenState extends State<ChatListScreen> {
       ),
     );
     if (name == null || name.isEmpty) return;
-    await LocalDb.instance.addChat(Chat(
-      id: const Uuid().v4(),
+    // TODO(contacts): pick a real user from Contacts and pass their uid.
+    // Until then, the new chat gets a placeholder user ID.
+    final chat = await MessageService.instance.startChat(
+      peerId: 'contact-${const Uuid().v4()}',
       name: name,
-      lastMessage: '',
-      updatedAt: DateTime.now().millisecondsSinceEpoch,
-    ));
-    _load();
+    );
+    if (!mounted) return;
+    _open(chat);
   }
 
   Future<void> _open(Chat chat) async {

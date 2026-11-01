@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../services/auth_service.dart';
+import '../services/message_service.dart';
 import '../utils/app_theme.dart';
 import '../widgets/prism_widgets.dart';
 import 'login_screen.dart';
@@ -17,7 +18,12 @@ class _ProfileScreenState extends State<ProfileScreen> {
   PrismUser get _user =>
       AuthService.instance.currentUser ??
       const PrismUser(
-          name: 'Your Profile', username: 'username', email: 'your@email.com');
+        uid: '',
+        peerId: '',
+        name: 'Your Profile',
+        username: 'username',
+        email: 'your@email.com',
+      );
 
   void _open(Widget page) =>
       Navigator.of(context).push(MaterialPageRoute(builder: (_) => page));
@@ -69,6 +75,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
       ),
     );
     if (ok != true) return;
+    await MessageService.instance.stop();
     await AuthService.instance.signOut();
     if (!mounted) return;
     Navigator.of(context).pushAndRemoveUntil(

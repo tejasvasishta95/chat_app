@@ -1,8 +1,9 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
-import 'package:uuid/uuid.dart';
 import '../data/local_db.dart';
 import '../models/chat.dart';
 import '../models/message.dart';
+import '../services/message_service.dart';
 import '../utils/app_theme.dart';
 import '../utils/formatters.dart';
 import '../widgets/connection_status.dart';
@@ -17,7 +18,8 @@ class ChatScreen extends StatefulWidget {
 }
 
 class _ChatScreenState extends State<ChatScreen> {
-  static const myId = 'me'; // replaced by the real user ID later
+  String get myId => MessageService.instance.myId;
+  StreamSubscription<String>? _changes;
   final _input = TextEditingController();
   final _scroll = ScrollController();
   List<Message> _messages = [];
@@ -26,10 +28,15 @@ class _ChatScreenState extends State<ChatScreen> {
   void initState() {
     super.initState();
     _load();
+    // Refresh when a message arrives or its ticks change.
+    _changes = MessageService.instance.changes
+        .where((chatId) => chatId == widget.chat.id)
+        .listen((_) => _load());
   }
 
   @override
   void dispose() {
+    _changes?.cancel();
     _input.dispose();
     _scroll.dispose();
     super.dispose();
@@ -50,14 +57,8 @@ class _ChatScreenState extends State<ChatScreen> {
     final text = _input.text.trim();
     if (text.isEmpty) return;
     _input.clear();
-    await LocalDb.instance.insertMessage(Message(
-      id: const Uuid().v4(),
-      chatId: widget.chat.id,
-      senderId: myId,
-      body: text,
-      createdAt: DateTime.now().millisecondsSinceEpoch,
-    ));
-    _load();
+    // Saved on the phone first, then delivered by internet or mesh.
+    await MessageService.instance.send(widget.chat, text);
   }
 
   @override
@@ -181,8 +182,9 @@ class _Bubble extends StatelessWidget {
       {required this.message, required this.isMe, required this.letter});
 
   IconData _statusIcon(String s) => switch (s) {
-        'sent' => Icons.done,
-        'delivered' => Icons.done_all,
+        MessageStatus.sent => Icons.done,
+        MessageStatus.delivered || MessageStatus.read => Icons.done_all,
+        MessageStatus.failed => Icons.error_outline,
         _ => Icons.schedule, // pending
       };
 
@@ -232,7 +234,20 @@ class _Bubble extends StatelessWidget {
               Text(time, style: TextStyle(fontSize: 10, color: metaColor)),
               if (isMe) ...[
                 const SizedBox(width: 4),
-                Icon(_statusIcon(message.status), size: 13, color: metaColor),
+                Icon(
+                  _statusIcon(message.status),
+                  size: 13,
+                  color: message.status == MessageStatus.read
+                      ? c.accent
+                      : message.status == MessageStatus.failed
+                          ? PrismColors.danger
+                          : metaColor,
+                ),
+                if (message.via == DeliveryRoute.mesh ||
+                    message.via == DeliveryRoute.gateway) ...[
+                  const SizedBox(width: 3),
+                  Icon(Icons.bluetooth, size: 11, color: metaColor),
+                ],
               ],
             ],
           ),

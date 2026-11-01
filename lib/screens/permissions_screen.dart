@@ -1,12 +1,15 @@
 import 'package:flutter/material.dart';
 import '../services/app_settings.dart';
+import '../services/message_service.dart';
 import '../services/permission_service.dart';
 import '../utils/app_theme.dart';
 import '../widgets/prism_widgets.dart';
 import 'home_screen.dart';
 
 /// After login or sign-up: show the permissions screen once, then the app.
-void openAppAfterLogin(BuildContext context) {
+Future<void> openAppAfterLogin(BuildContext context) async {
+  await MessageService.instance.start();
+  if (!context.mounted) return;
   final next = AppSettings.instance.permissionsIntroSeen
       ? const HomeScreen()
       : const PermissionsScreen(onboarding: true);
