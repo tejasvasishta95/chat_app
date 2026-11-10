@@ -25,6 +25,24 @@ class _LoginScreenState extends State<LoginScreen> {
     super.dispose();
   }
 
+  /// Sends a password reset email to the address typed above.
+  Future<void> _forgotPassword() async {
+    final messenger = ScaffoldMessenger.of(context);
+    final email = _email.text.trim();
+    if (!email.contains('@')) {
+      messenger.showSnackBar(const SnackBar(
+          content: Text('Type your email above, then tap "Forgot password?"')));
+      return;
+    }
+    try {
+      await AuthService.instance.sendPasswordReset(email);
+      messenger.showSnackBar(SnackBar(
+          content: Text('Password reset email sent to $email. Check your inbox.')));
+    } on AuthException catch (e) {
+      messenger.showSnackBar(SnackBar(content: Text(e.message)));
+    }
+  }
+
   Future<void> _signIn() async {
     if (!_formKey.currentState!.validate()) return;
     setState(() => _loading = true);
@@ -104,8 +122,7 @@ class _LoginScreenState extends State<LoginScreen> {
                                   ? 'Enter your password'
                                   : null,
                               labelAction: GestureDetector(
-                                onTap: () =>
-                                    showComingSoon(context, 'Password reset'),
+                                onTap: _forgotPassword,
                                 child: Text(
                                   'Forgot password?',
                                   style: TextStyle(

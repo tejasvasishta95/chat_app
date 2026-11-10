@@ -1,14 +1,17 @@
+import 'dart:async';
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:uuid/uuid.dart';
 
 /// The signed-in user.
 class PrismUser {
-  /// Account ID. With Firebase this is the Firebase Auth `uid`.
-  /// Used as senderId / receiverId on messages and in chat IDs.
+  /// Firebase Auth `uid`. Used as senderId / receiverId and in chat IDs.
   final String uid;
 
-  /// Short ID used in the Bluetooth mesh. Will come from the user's public
-  /// key (first 8 bytes of SHA-256) once KeyService is added.
+  /// Short ID used in the Bluetooth mesh. Made from the uid for now;
+  /// will come from the user's public key once KeyService is added.
   final String peerId;
 
   final String name;
@@ -42,18 +45,15 @@ class AuthException implements Exception {
   String toString() => message;
 }
 
-/// Login service.
+/// Real login with Firebase Authentication.
 ///
-/// ┌──────────────────────── BACKEND TEAM ────────────────────────┐
-/// │ This is a PLACEHOLDER so the app works today. Replace the     │
-/// │ insides of signIn / register / signOut with Firebase Auth:    │
-/// │   • signIn   → FirebaseAuth.signInWithEmailAndPassword        │
-/// │   • register → createUserWithEmailAndPassword + save the      │
-/// │                username to users/{uid} in Firestore           │
-/// │   • uid      → FirebaseAuth.instance.currentUser!.uid         │
-/// │ Throw AuthException('message') on errors; the screens show it.│
-/// │ Keep the method names; the screens only call these.           │
-/// └──────────────────────────────────────────────────────────────┘
+/// - Accounts: Firebase Auth (email + password)
+/// - Profiles: Firestore `users/{uid}` = uid, name, username, email, peerId
+///   (lets other people find you by email in Add contact)
+/// - The profile is also cached on the phone, so the app opens offline.
+///
+/// The screens only call signIn / register / signOut / updateName /
+/// lookupUserId / sendPasswordReset and read [currentUser].
 class AuthService {
   AuthService._();
   static final AuthService instance = AuthService._();
@@ -62,50 +62,52 @@ class AuthService {
 
   bool get isLoggedIn => currentUser != null;
 
-  /// Read the saved user. Called once in main() before the app starts.
+  FirebaseAuth get _auth => FirebaseAuth.instance;
+  CollectionReference<Map<String, dynamic>> get _users =>
+      FirebaseFirestore.instance.collection('users');
+
+  static const _timeout = Duration(seconds: 8);
+
+  // ─────────────────────────── Start-up ───────────────────────────
+
+  /// Called once in main(). Firebase remembers the login on the phone,
+  /// so this works offline too.
   Future<void> loadSavedUser() async {
     final p = await SharedPreferences.getInstance();
-    final email = p.getString('user.email');
-    if (email == null) return;
+    final fu = _auth.currentUser;
+    if (fu == null) {
+      await _clearCache(p);
+      currentUser = null;
+      return;
+    }
 
-    final user = PrismUser(
-      uid: p.getString('user.uid') ?? '',
-      peerId: p.getString('user.peerId') ?? '',
-      name: p.getString('user.name') ?? '',
-      username: p.getString('user.username') ?? '',
+    final email = (fu.email ?? '').toLowerCase();
+    final cached = p.getString('user.uid') == fu.uid;
+    currentUser = PrismUser(
+      uid: fu.uid,
+      peerId: (cached ? p.getString('user.peerId') : null) ?? _peerIdFor(fu.uid),
+      name: (cached ? p.getString('user.name') : null) ??
+          fu.displayName ??
+          _capitalise(_handle(email)),
+      username: (cached ? p.getString('user.username') : null) ?? _handle(email),
       email: email,
     );
-
-    // Users saved by an older app version have no IDs yet: create them.
-    if (user.uid.isEmpty || user.peerId.isEmpty) {
-      await _setUser(PrismUser(
-        uid: user.uid.isEmpty ? _placeholderUid(email) : user.uid,
-        peerId: user.peerId.isEmpty ? _placeholderPeerId(email) : user.peerId,
-        name: user.name,
-        username: user.username,
-        email: user.email,
-      ));
-    } else {
-      currentUser = user;
-    }
+    // Get the latest name/username from Firestore in the background.
+    unawaited(_refreshProfile());
   }
 
+  // ─────────────────────────── Sign in / up ───────────────────────────
+
   Future<void> signIn({required String email, required String password}) async {
-    await Future.delayed(const Duration(milliseconds: 700));
-    if (!email.contains('@')) {
-      throw const AuthException('Enter a valid email address.');
+    try {
+      final cred = await _auth.signInWithEmailAndPassword(
+        email: email.trim().toLowerCase(),
+        password: password,
+      );
+      await _afterLogin(cred.user!);
+    } on FirebaseAuthException catch (e) {
+      throw AuthException(_message(e));
     }
-    if (password.length < 6) {
-      throw const AuthException('Password must be at least 6 characters.');
-    }
-    final handle = email.split('@').first;
-    await _setUser(PrismUser(
-      uid: _placeholderUid(email),
-      peerId: _placeholderPeerId(email),
-      name: _capitalise(handle),
-      username: handle.toLowerCase(),
-      email: email,
-    ));
   }
 
   Future<void> register({
@@ -113,46 +115,164 @@ class AuthService {
     required String email,
     required String password,
   }) async {
-    await Future.delayed(const Duration(milliseconds: 900));
-    await _setUser(PrismUser(
-      uid: _placeholderUid(email),
-      peerId: _placeholderPeerId(email),
-      name: _capitalise(username),
-      username: username.toLowerCase(),
-      email: email,
-    ));
-  }
+    final uname = username.trim().toLowerCase();
 
-  /// Finds the user ID of the person with this email (for Add contact).
-  ///
-  /// BACKEND TEAM: replace with a Firestore lookup, e.g. query `users`
-  /// where email == [email], return their uid, or throw
-  /// AuthException('No Prism account with that email') if none.
-  Future<String> lookupUserId(String email) async {
-    if (!email.contains('@')) {
-      throw const AuthException('Enter a valid email address.');
+    // Usernames must be unique (skipped if there is no connection).
+    try {
+      final taken = await _users
+          .where('username', isEqualTo: uname)
+          .limit(1)
+          .get()
+          .timeout(_timeout);
+      if (taken.docs.isNotEmpty) {
+        throw const AuthException('That username is taken. Try another one.');
+      }
+    } on AuthException {
+      rethrow;
+    } catch (e) {
+      debugPrint('Prism auth: username check skipped ($e)');
     }
-    // Placeholder: the same ID that email gets when it signs in.
-    return _placeholderUid(email);
+
+    try {
+      final cred = await _auth.createUserWithEmailAndPassword(
+        email: email.trim().toLowerCase(),
+        password: password,
+      );
+      final name = _capitalise(uname);
+      try {
+        await cred.user!.updateDisplayName(name);
+      } catch (_) {}
+      await _afterLogin(cred.user!, name: name, username: uname);
+    } on FirebaseAuthException catch (e) {
+      throw AuthException(_message(e));
+    }
   }
 
   Future<void> signOut() async {
+    await _auth.signOut();
     currentUser = null;
-    final p = await SharedPreferences.getInstance();
-    for (final key in [
-      'user.uid',
-      'user.peerId',
-      'user.name',
-      'user.username',
-      'user.email',
-    ]) {
-      await p.remove(key);
+    await _clearCache(await SharedPreferences.getInstance());
+  }
+
+  Future<void> sendPasswordReset(String email) async {
+    try {
+      await _auth.sendPasswordResetEmail(email: email.trim().toLowerCase());
+    } on FirebaseAuthException catch (e) {
+      throw AuthException(_message(e));
     }
   }
 
   Future<void> updateName(String name) async {
     final user = currentUser;
-    if (user != null) await _setUser(user.copyWith(name: name));
+    if (user == null) return;
+    final updated = user.copyWith(name: name);
+    await _setUser(updated);
+    try {
+      await _auth.currentUser?.updateDisplayName(name);
+    } catch (_) {}
+    unawaited(_saveProfile(updated));
+  }
+
+  // ─────────────────────────── Contacts ───────────────────────────
+
+  /// Finds the user ID of the person with this email (for Add contact).
+  /// Needs internet: it searches the `users` collection in Firestore.
+  Future<String> lookupUserId(String email) async {
+    final e = email.trim().toLowerCase();
+    if (!e.contains('@')) {
+      throw const AuthException('Enter a valid email address.');
+    }
+    try {
+      final q = await _users
+          .where('email', isEqualTo: e)
+          .limit(1)
+          .get(const GetOptions(source: Source.server))
+          .timeout(_timeout);
+      if (q.docs.isEmpty) {
+        throw const AuthException(
+            'No Prism account uses that email yet. Ask them to sign up first.');
+      }
+      return q.docs.first.id;
+    } on AuthException {
+      rethrow;
+    } on TimeoutException {
+      throw const AuthException(
+          'No connection. Connect to the internet to find a new contact.');
+    } catch (err) {
+      debugPrint('Prism auth: lookup failed ($err)');
+      throw const AuthException(
+          'Could not look up that email. Check your internet connection.');
+    }
+  }
+
+  // ─────────────────────────── Internals ───────────────────────────
+
+  Future<void> _afterLogin(User fu, {String? name, String? username}) async {
+    final email = (fu.email ?? '').toLowerCase();
+
+    Map<String, dynamic>? data;
+    try {
+      data = (await _users.doc(fu.uid).get().timeout(_timeout)).data();
+    } catch (e) {
+      debugPrint('Prism auth: profile read failed ($e)');
+    }
+
+    final user = PrismUser(
+      uid: fu.uid,
+      peerId: (data?['peerId'] as String?) ?? _peerIdFor(fu.uid),
+      name: name ??
+          (data?['name'] as String?) ??
+          fu.displayName ??
+          _capitalise(_handle(email)),
+      username: username ?? (data?['username'] as String?) ?? _handle(email),
+      email: email,
+    );
+    await _setUser(user);
+
+    // New account, or a profile missing in Firestore: create it.
+    if (data == null || name != null) {
+      await _saveProfile(user, isNew: data == null);
+    }
+  }
+
+  Future<void> _refreshProfile() async {
+    final user = currentUser;
+    if (user == null) return;
+    try {
+      final snap = await _users.doc(user.uid).get().timeout(_timeout);
+      final data = snap.data();
+      if (data == null) {
+        await _saveProfile(user, isNew: true);
+        return;
+      }
+      if (currentUser?.uid != user.uid) return; // logged out meanwhile
+      await _setUser(PrismUser(
+        uid: user.uid,
+        peerId: (data['peerId'] as String?) ?? user.peerId,
+        name: (data['name'] as String?) ?? user.name,
+        username: (data['username'] as String?) ?? user.username,
+        email: user.email,
+      ));
+    } catch (e) {
+      debugPrint('Prism auth: profile refresh skipped ($e)');
+    }
+  }
+
+  Future<void> _saveProfile(PrismUser u, {bool isNew = false}) async {
+    try {
+      await _users.doc(u.uid).set({
+        'uid': u.uid,
+        'name': u.name,
+        'username': u.username,
+        'email': u.email,
+        'peerId': u.peerId,
+        'updatedAt': FieldValue.serverTimestamp(),
+        if (isNew) 'createdAt': FieldValue.serverTimestamp(),
+      }, SetOptions(merge: true)).timeout(_timeout);
+    } catch (e) {
+      // Offline: Firestore keeps the write and sends it when back online.
+      debugPrint('Prism auth: profile save queued ($e)');
+    }
   }
 
   Future<void> _setUser(PrismUser user) async {
@@ -165,15 +285,51 @@ class AuthService {
     await p.setString('user.email', user.email);
   }
 
-  // Placeholder IDs until Firebase Auth (uid) and KeyService (peerId) exist.
-  // Made from the email, so the same email always gets the same IDs
-  // (logging out and in again keeps your messages as yours).
-  static String _placeholderUid(String email) =>
-      'local-${const Uuid().v5(Namespace.url.value, 'prism:${email.trim().toLowerCase()}')}';
-  static String _placeholderPeerId(String email) => const Uuid()
-      .v5(Namespace.url.value, 'prism-peer:${email.trim().toLowerCase()}')
+  Future<void> _clearCache(SharedPreferences p) async {
+    for (final key in [
+      'user.uid',
+      'user.peerId',
+      'user.name',
+      'user.username',
+      'user.email',
+    ]) {
+      await p.remove(key);
+    }
+  }
+
+  /// Friendly error messages for Firebase error codes.
+  static String _message(FirebaseAuthException e) {
+    switch (e.code) {
+      case 'invalid-email':
+        return 'That email address looks wrong.';
+      case 'user-disabled':
+        return 'This account has been disabled.';
+      case 'user-not-found':
+      case 'wrong-password':
+      case 'invalid-credential':
+        return 'Wrong email or password.';
+      case 'email-already-in-use':
+        return 'An account with this email already exists. Try signing in.';
+      case 'weak-password':
+        return 'Password is too weak. Use at least 6 characters.';
+      case 'too-many-requests':
+        return 'Too many attempts. Wait a minute and try again.';
+      case 'network-request-failed':
+        return 'No internet connection. Connect and try again.';
+      case 'operation-not-allowed':
+        return 'Email sign-in is not enabled in Firebase.';
+      default:
+        return e.message ?? 'Something went wrong (${e.code}).';
+    }
+  }
+
+  // Mesh peer ID made from the uid until KeyService exists.
+  static String _peerIdFor(String uid) => const Uuid()
+      .v5(Namespace.url.value, 'prism-peer:$uid')
       .replaceAll('-', '')
       .substring(0, 16);
+
+  static String _handle(String email) => email.split('@').first;
 
   static String _capitalise(String s) =>
       s.isEmpty ? s : s[0].toUpperCase() + s.substring(1);

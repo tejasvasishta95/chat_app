@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "189265860706",
+    "project_id": "offline-chat-8478f",
+    "storage_bucket": "offline-chat-8478f.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:189265860706:android:ad2864039cf902515f193b",
+        "android_client_info": {
+          "package_name": "com.tejas.chat_app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBBYFLdslSQwsJpHgCecjIOaoKYvicsBuc"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
