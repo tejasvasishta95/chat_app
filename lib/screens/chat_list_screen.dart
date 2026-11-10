@@ -1,14 +1,16 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
-import 'package:uuid/uuid.dart';
 import '../data/local_db.dart';
 import '../models/chat.dart';
+import '../models/contact.dart';
 import '../services/message_service.dart';
 import '../utils/app_theme.dart';
 import '../utils/formatters.dart';
 import '../widgets/connection_status.dart';
 import '../widgets/prism_widgets.dart';
+import 'add_contact_screen.dart';
 import 'chat_screen.dart';
+import 'contacts_screen.dart';
 
 class ChatListScreen extends StatefulWidget {
   const ChatListScreen({super.key});
@@ -42,38 +44,27 @@ class _ChatListScreenState extends State<ChatListScreen> {
     if (mounted) setState(() => _chats = chats);
   }
 
+  /// "+" button: pick a contact (or add a new one) and open the chat.
   Future<void> _newChat() async {
-    final controller = TextEditingController();
-    final name = await showDialog<String>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('New conversation'),
-        content: TextField(
-          controller: controller,
-          autofocus: true,
-          textCapitalization: TextCapitalization.words,
-          decoration: const InputDecoration(hintText: 'Name'),
-          onSubmitted: (v) => Navigator.pop(ctx, v.trim()),
-        ),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: const Text('Cancel')),
-          FilledButton(
-              onPressed: () => Navigator.pop(ctx, controller.text.trim()),
-              child: const Text('Create')),
-        ],
-      ),
-    );
-    if (name == null || name.isEmpty) return;
-    // TODO(contacts): pick a real user from Contacts and pass their uid.
-    // Until then, the new chat gets a placeholder user ID.
-    final chat = await MessageService.instance.startChat(
-      peerId: 'contact-${const Uuid().v4()}',
-      name: name,
-    );
+    final contacts = await LocalDb.instance.getContacts();
     if (!mounted) return;
-    _open(chat);
+    final picked = await showModalBottomSheet<Object>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (ctx) => _ContactPicker(contacts: contacts),
+    );
+    if (!mounted || picked == null) return;
+
+    Contact? contact = picked is Contact ? picked : null;
+    if (picked == _ContactPicker.addNew) {
+      contact = await Navigator.of(context).push<Contact>(
+        MaterialPageRoute(builder: (_) => const AddContactScreen()),
+      );
+    }
+    if (contact == null || !mounted) return;
+    await openChatWith(context, contact);
+    _load();
   }
 
   Future<void> _open(Chat chat) async {
@@ -262,6 +253,64 @@ class _CircleButton extends StatelessWidget {
           width: 46,
           height: 46,
           child: Icon(icon, color: c.inkSoft),
+        ),
+      ),
+    );
+  }
+}
+
+
+/// Bottom sheet listing contacts, with "Add new contact" at the top.
+class _ContactPicker extends StatelessWidget {
+  static const addNew = 'add-new-contact';
+  final List<Contact> contacts;
+  const _ContactPicker({required this.contacts});
+
+  @override
+  Widget build(BuildContext context) {
+    final c = PrismColors.of(context);
+    return SafeArea(
+      child: ConstrainedBox(
+        constraints: BoxConstraints(
+            maxHeight: MediaQuery.of(context).size.height * 0.7),
+        child: ListView(
+          shrinkWrap: true,
+          padding: const EdgeInsets.fromLTRB(10, 0, 10, 16),
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+              child: Text('New conversation',
+                  style: TextStyle(
+                      fontSize: 18, fontWeight: FontWeight.w700, color: c.ink)),
+            ),
+            ListTile(
+              shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(16)),
+              leading: CircleAvatar(
+                backgroundColor: c.accentSoft,
+                child: Icon(Icons.person_add_alt_1_outlined, color: c.accent),
+              ),
+              title: Text('Add new contact',
+                  style: TextStyle(
+                      fontWeight: FontWeight.w600, color: c.accent)),
+              onTap: () => Navigator.pop(context, addNew),
+            ),
+            if (contacts.isEmpty)
+              Padding(
+                padding: const EdgeInsets.all(16),
+                child: Text('No contacts yet. Add someone to start chatting.',
+                    style: TextStyle(fontSize: 13, color: c.muted)),
+              )
+            else ...[
+              const SectionLabel('Contacts',
+                  padding: EdgeInsets.fromLTRB(14, 12, 14, 4)),
+              for (final contact in contacts)
+                ContactTile(
+                  contact: contact,
+                  onTap: () => Navigator.pop(context, contact),
+                ),
+            ],
+          ],
         ),
       ),
     );

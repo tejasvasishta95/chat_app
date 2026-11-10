@@ -1,8 +1,10 @@
 import 'dart:async';
 import 'dart:io';
+import 'package:flutter/foundation.dart';
 import 'package:path/path.dart';
 import 'package:sqflite/sqflite.dart';
 import '../models/chat.dart';
+import '../models/contact.dart';
 import '../models/message.dart';
 
 /// The phone's own database. The UI always reads from here
@@ -18,6 +20,10 @@ class LocalDb {
   Completer<Database>? _ready;
   String? _openFor;
 
+  /// Goes up by one whenever a contact is added, changed or removed,
+  /// so every screen showing contacts can refresh.
+  final ValueNotifier<int> contactsVersion = ValueNotifier<int>(0);
+
   Future<Database> get db {
     final ready = _ready;
     if (ready == null) {
@@ -27,7 +33,8 @@ class LocalDb {
   }
 
   // Version 2 adds receiver_id, via, synced (messages) and peer_id (chats).
-  static const _version = 2;
+  // Version 3 adds the contacts table.
+  static const _version = 3;
 
   /// Open the database of this account (called by MessageService.start).
   Future<void> openFor(String uid) async {
@@ -49,6 +56,7 @@ class LocalDb {
     final ready = _ready;
     _ready = null;
     _openFor = null;
+    contactsVersion.value++; // another account's contacts next
     if (ready == null) return;
     try {
       await (await ready.future).close();
@@ -95,6 +103,7 @@ class LocalDb {
           )''');
         await db.execute(
             'CREATE INDEX idx_messages_chat ON messages(chat_id, created_at)');
+        await _createContacts(db);
       },
       // Upgrades an existing phone database without losing any messages.
       onUpgrade: (db, oldVersion, newVersion) async {
@@ -107,6 +116,9 @@ class LocalDb {
               "ALTER TABLE messages ADD COLUMN via TEXT NOT NULL DEFAULT ''");
           await db.execute(
               'ALTER TABLE messages ADD COLUMN synced INTEGER NOT NULL DEFAULT 0');
+        }
+        if (oldVersion < 3) {
+          await _createContacts(db);
         }
       },
     );
@@ -121,6 +133,39 @@ class LocalDb {
       );
     }
     return database;
+  }
+
+  static Future<void> _createContacts(Database db) async {
+    await db.execute('''
+      CREATE TABLE contacts(
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        email TEXT NOT NULL DEFAULT '',
+        added_at INTEGER NOT NULL
+      )''');
+  }
+
+  // ─────────── Contacts ────────────
+
+  Future<List<Contact>> getContacts() async {
+    final rows = await (await db)
+        .query('contacts', orderBy: 'name COLLATE NOCASE ASC');
+    return rows.map(Contact.fromMap).toList();
+  }
+
+  /// Adds the contact, or updates the name if they are already saved.
+  Future<void> saveContact(Contact contact) async {
+    await (await db).insert('contacts', contact.toMap(),
+        conflictAlgorithm: ConflictAlgorithm.replace);
+    // Keep the chat name in sync with the contact name.
+    await (await db).update('chats', {'name': contact.name},
+        where: 'peer_id = ?', whereArgs: [contact.id]);
+    contactsVersion.value++;
+  }
+
+  Future<void> deleteContact(String id) async {
+    await (await db).delete('contacts', where: 'id = ?', whereArgs: [id]);
+    contactsVersion.value++;
   }
 
   // ───────────── Chats ─────────────

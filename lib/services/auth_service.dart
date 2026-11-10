@@ -123,6 +123,19 @@ class AuthService {
     ));
   }
 
+  /// Finds the user ID of the person with this email (for Add contact).
+  ///
+  /// BACKEND TEAM: replace with a Firestore lookup, e.g. query `users`
+  /// where email == [email], return their uid, or throw
+  /// AuthException('No Prism account with that email') if none.
+  Future<String> lookupUserId(String email) async {
+    if (!email.contains('@')) {
+      throw const AuthException('Enter a valid email address.');
+    }
+    // Placeholder: the same ID that email gets when it signs in.
+    return _placeholderUid(email);
+  }
+
   Future<void> signOut() async {
     currentUser = null;
     final p = await SharedPreferences.getInstance();
