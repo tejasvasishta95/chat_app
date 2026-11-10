@@ -67,6 +67,36 @@ class _ChatListScreenState extends State<ChatListScreen> {
     _load();
   }
 
+  /// Long-press a chat → "Delete chat?" (this phone only).
+  Future<void> _confirmDelete(Chat chat) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('Delete chat with ${chat.name}?'),
+        content: const Text(
+            'All messages in this chat will be deleted from this phone. '
+            'Your contact stays.'),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Cancel')),
+          FilledButton(
+            style:
+                FilledButton.styleFrom(backgroundColor: PrismColors.danger),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    await MessageService.instance.deleteChat(chat.id);
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text('Chat with ${chat.name} deleted')),
+    );
+  }
+
   Future<void> _open(Chat chat) async {
     await Navigator.push(
         context, MaterialPageRoute(builder: (_) => ChatScreen(chat: chat)));
@@ -135,8 +165,11 @@ class _ChatListScreenState extends State<ChatListScreen> {
                   : ListView.builder(
                       padding: const EdgeInsets.fromLTRB(10, 0, 10, 16),
                       itemCount: chats.length,
-                      itemBuilder: (context, i) =>
-                          _ChatTile(chat: chats[i], onTap: () => _open(chats[i])),
+                      itemBuilder: (context, i) => _ChatTile(
+                        chat: chats[i],
+                        onTap: () => _open(chats[i]),
+                        onLongPress: () => _confirmDelete(chats[i]),
+                      ),
                     ),
             ),
           ],
@@ -149,7 +182,9 @@ class _ChatListScreenState extends State<ChatListScreen> {
 class _ChatTile extends StatelessWidget {
   final Chat chat;
   final VoidCallback onTap;
-  const _ChatTile({required this.chat, required this.onTap});
+  final VoidCallback onLongPress;
+  const _ChatTile(
+      {required this.chat, required this.onTap, required this.onLongPress});
 
   @override
   Widget build(BuildContext context) {
@@ -157,6 +192,7 @@ class _ChatTile extends StatelessWidget {
     return InkWell(
       borderRadius: BorderRadius.circular(16),
       onTap: onTap,
+      onLongPress: onLongPress,
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
         child: Row(

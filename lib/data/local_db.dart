@@ -187,6 +187,13 @@ class LocalDb {
         conflictAlgorithm: ConflictAlgorithm.ignore);
   }
 
+  /// Deletes a chat and all its messages from this phone only.
+  Future<void> deleteChat(String chatId) async {
+    final d = await db;
+    await d.delete('messages', where: 'chat_id = ?', whereArgs: [chatId]);
+    await d.delete('chats', where: 'id = ?', whereArgs: [chatId]);
+  }
+
   // ─────────── Messages ────────────
 
   Future<List<Message>> getMessages(String chatId) async {

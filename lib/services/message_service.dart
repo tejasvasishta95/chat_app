@@ -88,6 +88,13 @@ class MessageService {
     return chat;
   }
 
+  /// Deletes the chat and its messages from this phone (like WhatsApp's
+  /// "Delete chat"). The contact stays; a new message recreates the chat.
+  Future<void> deleteChat(String chatId) async {
+    await LocalDb.instance.deleteChat(chatId);
+    _changes.add(chatId);
+  }
+
   // ──────────────────────── Sending ────────────────────────
 
   /// Save the message on the phone first (shows 🕒 immediately),
