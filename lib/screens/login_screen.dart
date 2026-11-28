@@ -44,6 +44,7 @@ class _LoginScreenState extends State<LoginScreen> {
   }
 
   Future<void> _signIn() async {
+    if (_loading) return; // already signing in: ignore extra taps / Enter
     if (!_formKey.currentState!.validate()) return;
     setState(() => _loading = true);
     try {

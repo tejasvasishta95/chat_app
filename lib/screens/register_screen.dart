@@ -30,6 +30,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
   }
 
   Future<void> _create() async {
+    if (_loading) return; // already creating: ignore extra taps / Enter
     if (!_formKey.currentState!.validate()) return;
     setState(() => _loading = true);
     try {

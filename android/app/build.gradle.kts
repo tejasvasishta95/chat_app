@@ -37,6 +37,10 @@ android {
             // TODO: Add your own signing config for the release build.
             // Signing with the debug keys for now, so `flutter run --release` works.
             signingConfig = signingConfigs.getByName("debug")
+            // Don't shrink the code: the shrinker (R8) removed parts that
+            // Firestore needs, so the database never answered in release.
+            isMinifyEnabled = false
+            isShrinkResources = false
         }
     }
 }

@@ -67,6 +67,7 @@ class AuthService {
       FirebaseFirestore.instance.collection('users');
 
   static const _timeout = Duration(seconds: 8);
+  static const _saveTimeout = Duration(seconds: 20);
 
   // ─────────────────────────── Start-up ───────────────────────────
 
@@ -100,11 +101,14 @@ class AuthService {
 
   Future<void> signIn({required String email, required String password}) async {
     try {
+      final sw = Stopwatch()..start();
       final cred = await _auth.signInWithEmailAndPassword(
         email: email.trim().toLowerCase(),
         password: password,
       );
+      debugPrint('Prism auth: password checked in ${sw.elapsedMilliseconds} ms');
       await _afterLogin(cred.user!);
+      debugPrint('Prism auth: login ready in ${sw.elapsedMilliseconds} ms');
     } on FirebaseAuthException catch (e) {
       throw AuthException(_message(e));
     }
@@ -210,11 +214,20 @@ class AuthService {
   Future<void> _afterLogin(User fu, {String? name, String? username}) async {
     final email = (fu.email ?? '').toLowerCase();
 
+    // Sign in: use the profile already saved on this phone (instant).
+    // The server copy is fetched in the background, so login never waits
+    // for the database. A brand-new account (register passes a name) has
+    // no profile yet, so it is saved straight away.
     Map<String, dynamic>? data;
-    try {
-      data = (await _users.doc(fu.uid).get().timeout(_timeout)).data();
-    } catch (e) {
-      debugPrint('Prism auth: profile read failed ($e)');
+    if (name == null) {
+      try {
+        data = (await _users
+                .doc(fu.uid)
+                .get(const GetOptions(source: Source.cache)))
+            .data();
+      } catch (_) {
+        // Not on this phone yet: the background refresh gets it.
+      }
     }
 
     final user = PrismUser(
@@ -229,9 +242,15 @@ class AuthService {
     );
     await _setUser(user);
 
-    // New account, or a profile missing in Firestore: create it.
-    if (data == null || name != null) {
-      await _saveProfile(user, isNew: data == null);
+    if (name != null) {
+      // New account: create the profile in the background. If it can't
+      // reach Firebase now, the write is queued and the next app start
+      // checks it reached the server.
+      unawaited(_saveProfile(user, isNew: true));
+    } else {
+      // Existing account: get the latest from the server in the background
+      // (it also re-creates the profile if it is missing there).
+      unawaited(_refreshProfile());
     }
   }
 
@@ -239,9 +258,15 @@ class AuthService {
     final user = currentUser;
     if (user == null) return;
     try {
-      final snap = await _users.doc(user.uid).get().timeout(_timeout);
+      // Ask the SERVER (not the phone's copy), so a profile that never
+      // reached Firebase is noticed and saved again.
+      final snap = await _users
+          .doc(user.uid)
+          .get(const GetOptions(source: Source.server))
+          .timeout(_timeout);
       final data = snap.data();
       if (data == null) {
+        debugPrint('Prism auth: profile missing on server, saving it');
         await _saveProfile(user, isNew: true);
         return;
       }
@@ -268,7 +293,11 @@ class AuthService {
         'peerId': u.peerId,
         'updatedAt': FieldValue.serverTimestamp(),
         if (isNew) 'createdAt': FieldValue.serverTimestamp(),
-      }, SetOptions(merge: true)).timeout(_timeout);
+      }, SetOptions(merge: true)).timeout(_saveTimeout);
+      debugPrint('Prism auth: profile saved');
+    } on FirebaseException catch (e) {
+      // Rejected by Firebase (e.g. security rules): not queued, so log it.
+      debugPrint('Prism auth: profile save FAILED (${e.code}: ${e.message})');
     } catch (e) {
       // Offline: Firestore keeps the write and sends it when back online.
       debugPrint('Prism auth: profile save queued ($e)');
