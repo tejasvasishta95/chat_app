@@ -173,11 +173,20 @@ class MessageService {
     _changes.add(message.chatId);
   }
 
+  static int _rank(String s) => switch (s) {
+        MessageStatus.sent => 1,
+        MessageStatus.delivered => 2,
+        MessageStatus.read => 3,
+        _ => 0, // pending / failed
+      };
+
   /// Update a message's ticks (e.g. ✓✓ delivered from a receipt).
   Future<void> updateStatus(String messageId, String status,
       {String? via, bool? synced}) async {
     final message = await LocalDb.instance.getMessage(messageId);
     if (message == null) return;
+    // Never move backwards (e.g. a fast ✓✓ receipt, then a late ✓).
+    if (_rank(status) < _rank(message.status)) return;
     await LocalDb.instance
         .updateMessage(messageId, status: status, via: via, synced: synced);
     _changes.add(message.chatId);
