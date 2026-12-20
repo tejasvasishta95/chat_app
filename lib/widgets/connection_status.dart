@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../services/connectivity_service.dart';
+import '../services/transports/mesh_transport.dart';
 import '../utils/app_theme.dart';
 
 const _offlineColor = Color(0xFFF97316); // orange
@@ -48,12 +49,16 @@ class ConnectionBadge extends StatelessWidget {
               decoration: BoxDecoration(color: color, shape: BoxShape.circle),
             ),
             const SizedBox(width: 6),
-            Text(
-              online ? 'Online' : 'Offline · Mesh',
-              style: TextStyle(
-                fontSize: 11,
-                fontWeight: FontWeight.w600,
-                color: color,
+            ValueListenableBuilder<int>(
+              valueListenable: MeshTransport.nearbyCount,
+              builder: (context, nearby, _) => Text(
+                (online ? 'Online' : 'Offline · Mesh') +
+                    (nearby > 0 ? ' · $nearby nearby' : ''),
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w600,
+                  color: color,
+                ),
               ),
             ),
           ],
@@ -79,10 +84,14 @@ class ConnectionStatusText extends StatelessWidget {
           Text('Private chat · ',
               style: TextStyle(
                   fontSize: 12, fontWeight: FontWeight.w500, color: c.muted)),
-          Text(
-            online ? 'Online' : 'Offline (mesh)',
-            style: TextStyle(
-                fontSize: 12, fontWeight: FontWeight.w600, color: color),
+          ValueListenableBuilder<int>(
+            valueListenable: MeshTransport.nearbyCount,
+            builder: (context, nearby, _) => Text(
+              (online ? 'Online' : 'Offline (mesh)') +
+                  (nearby > 0 ? ' · $nearby nearby' : ''),
+              style: TextStyle(
+                  fontSize: 12, fontWeight: FontWeight.w600, color: color),
+            ),
           ),
         ],
       );

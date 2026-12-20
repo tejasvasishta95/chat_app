@@ -108,6 +108,29 @@ class InternetTransport implements MessageTransport {
     }
   }
 
+  /// Gateway: a phone with internet uploads a mesh message it is relaying
+  /// for someone else into the receiver's inbox.
+  Future<bool> forwardAsGateway(Message message, String? senderName) async {
+    final me = AuthService.instance.currentUser;
+    if (me == null || message.receiverId.isEmpty) return false;
+    try {
+      await _inbox(message.receiverId).doc(message.id).set({
+        ...message.toJson(),
+        'status': MessageStatus.sent,
+        'via': DeliveryRoute.gateway,
+        'senderName': senderName ?? '',
+        'gateway': me.uid,
+        'sentAt': FieldValue.serverTimestamp(),
+      }).timeout(const Duration(seconds: 15));
+      return true;
+    } on TimeoutException {
+      return true; // queued by Firestore
+    } catch (e) {
+      debugPrint('Prism internet: gateway upload FAILED ($e)');
+      return false;
+    }
+  }
+
   // ─────────────────────────── Internals ───────────────────────────
 
   Future<void> _onIncoming(

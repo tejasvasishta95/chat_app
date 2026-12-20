@@ -54,6 +54,7 @@ class MessageService {
     }
     ConnectivityService.instance.isOnline.addListener(_onConnectivityChanged);
     unawaited(retryPending());
+    unawaited(_syncMeshMessages());
   }
 
   /// Call on logout.
@@ -151,6 +152,24 @@ class MessageService {
   void _onConnectivityChanged() {
     if (ConnectivityService.instance.isOnline.value) {
       unawaited(retryPending());
+      unawaited(_syncMeshMessages());
+    }
+  }
+
+  /// Messages I sent only over Bluetooth: also send them through Firebase
+  /// once online, in case the mesh never reached the other person.
+  /// (The receiver ignores duplicates by message ID.)
+  Future<void> _syncMeshMessages() async {
+    final unsynced = await LocalDb.instance.getUnsynced();
+    for (final m in unsynced) {
+      if (m.senderId != myId || m.status == MessageStatus.pending) continue;
+      try {
+        if (await internet.isAvailable() && await internet.send(m)) {
+          await LocalDb.instance.updateMessage(m.id, synced: true);
+        }
+      } catch (e) {
+        debugPrint('Prism messages: sync failed ($e)');
+      }
     }
   }
 
